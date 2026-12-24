@@ -135,7 +135,7 @@ foreach ($device in $devices) {
         throw "Could not query the Android ABI on $device."
     }
     if ($abi -ne 'arm64-v8a') {
-        Write-Warning "Skipping $device: this APK requires arm64-v8a; device reports $abi."
+        Write-Warning "Skipping $($device): this APK requires arm64-v8a; device reports $abi."
         continue
     }
     Write-Host "Installing on $device..."
