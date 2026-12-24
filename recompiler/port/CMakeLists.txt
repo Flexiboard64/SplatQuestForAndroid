@@ -402,6 +402,13 @@ target_include_directories(gambit_runtime PUBLIC
 )
 
 target_compile_definitions(gambit_runtime PUBLIC HAVE_SDL2)
+option(RBREW_FLAT_FIRST_PERSON "Use the first-person camera in the flat Android game APK" OFF)
+if(RBREW_FLAT_FIRST_PERSON)
+    if(NOT ANDROID OR RBREW_QUEST_RUNTIME)
+        message(FATAL_ERROR "RBREW_FLAT_FIRST_PERSON is for the non-Quest Android game APK")
+    endif()
+    target_compile_definitions(gambit_runtime PRIVATE RBREW_FLAT_FIRST_PERSON=1)
+endif()
 # Gameplay builds contain no console/file diagnostics or profiler hooks.
 # RBREW_DIAGNOSTIC_RUNTIME keeps them for a separately linked, one-off
 # diagnostic copy (capture/trace); never for the delivered game.
@@ -760,6 +767,9 @@ if(RBREW_BUILD_TESTS)
     add_executable(gambit_mouse_camera_tests ../tests/test_mouse_camera.cpp)
     target_include_directories(gambit_mouse_camera_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME native_mouse_camera COMMAND gambit_mouse_camera_tests)
+    add_executable(gambit_flat_first_person_tests ../tests/test_flat_first_person.cpp)
+    target_include_directories(gambit_flat_first_person_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME native_flat_first_person COMMAND gambit_flat_first_person_tests)
     add_executable(gambit_vr_body_tests ../tests/test_vr_body.cpp)
     target_include_directories(gambit_vr_body_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME native_vr_body COMMAND gambit_vr_body_tests)

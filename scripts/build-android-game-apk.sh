@@ -14,7 +14,11 @@ cmake=${CMAKE:-$sdk/cmake/3.22.1/bin/cmake}
 out=${2:-$repo/build/quest}
 tools=$sdk/build-tools/35.0.0
 android_jar=$sdk/platforms/android-35/android.jar
-native_tools=$ndk/toolchains/llvm/prebuilt/linux-x86_64
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ndk_host=windows-x86_64 ;;
+    *) ndk_host=linux-x86_64 ;;
+esac
+native_tools=$ndk/toolchains/llvm/prebuilt/$ndk_host
 android_source=$repo/recompiler/port/android/game
 jdk=${JAVA_HOME:+$JAVA_HOME/bin/}
 if [[ -n $jdk ]]; then
@@ -25,6 +29,10 @@ fi
 # ONLINE_SERVER, ONLINE_NNCS1, ONLINE_NNCS2 and ONLINE_REGISTER set the default online server (empty: public).
 vr=${VR:-0}
 split=${QUEST_SPLIT_BENCHMARK:-0}
+flat_first_person=ON
+if [[ $vr == 1 ]]; then
+    flat_first_person=OFF
+fi
 if [[ $split != 0 && ( $split != 1 || $vr != 1 ) ]]; then
     echo "The split benchmark requires QUEST_SPLIT_BENCHMARK=1 and VR=1." >&2
     exit 1
@@ -49,12 +57,16 @@ fi
 # change; reusing an older generation would silently drop recompiler fixes.
 "$cmake" -S "$repo/recompiler" -B "$out/host-recompiler" -G Ninja -DCMAKE_BUILD_TYPE=Release
 "$cmake" --build "$out/host-recompiler" --parallel "$jobs" --target rebrewu
+rebrewu=$out/host-recompiler/bin/rebrewu
+if [[ -f $rebrewu.exe ]]; then
+    rebrewu=$rebrewu.exe
+fi
 stamp_file=$gen_dir/.rebrewu-stamp
-stamp=$( (sha256sum "$out/host-recompiler/bin/rebrewu" "$rpx"
+stamp=$( (sha256sum "$rebrewu" "$rpx"
     find "$repo/Manifest" -type f -print0 2>/dev/null | sort -z | xargs -0r sha256sum) | sha256sum | cut -d' ' -f1)
 if [[ ! -f $gen_dir/Gambit_data.cpp || ! -f $stamp_file || $(<"$stamp_file") != "$stamp" ]]; then
     rm -rf -- "$gen_dir"
-    "$out/host-recompiler/bin/rebrewu" recompile --rpx "$rpx" --manifest "$manifest" --output "$gen_dir"
+    "$rebrewu" recompile --rpx "$rpx" --manifest "$manifest" --output "$gen_dir"
     printf '%s\n' "$stamp" > "$stamp_file"
 fi
 
@@ -93,6 +105,7 @@ fi
     -DRBREW_BUILD_GAME=ON \
     -DRBREW_BUILD_TESTS=OFF \
     "-DRBREW_QUEST_SPLIT_BENCHMARK=$split_option" \
+    "-DRBREW_FLAT_FIRST_PERSON=$flat_first_person" \
     "-DRBREW_DIAGNOSTIC_RUNTIME=${DIAGNOSTIC:-OFF}" \
     "-DRBREW_GUEST_MEM_NONNULL=${GUEST_MEM_NONNULL:-ON}" \
     "-DRBREW_PGO=$pgo" \
