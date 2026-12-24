@@ -44,11 +44,19 @@ if (-not $javac) {
     throw 'JDK 17 is required. Install a 64-bit JDK 17 and add its bin directory to PATH.'
 }
 $javaHome = Split-Path (Split-Path $javac.Source -Parent) -Parent
-$env:JAVA_HOME = $javaHome
-$javaVersion = (& java.exe -version 2>&1 | Out-String)
-if ($javaVersion -notmatch 'version "17\.') {
-    throw "JDK 17 is required; found: $javaVersion"
+$javaRelease = Join-Path $javaHome 'release'
+if (-not (Test-Path -LiteralPath $javaRelease -PathType Leaf)) {
+    throw "Cannot identify the JDK version: release metadata not found at $javaRelease."
 }
+$javaVersionLine = Get-Content -LiteralPath $javaRelease |
+    Where-Object { $_ -match '^JAVA_VERSION=' } |
+    Select-Object -First 1
+if ($javaVersionLine -notmatch '^JAVA_VERSION="?17(?:\.|")') {
+    $foundVersion = if ($javaVersionLine) { $javaVersionLine -replace '^JAVA_VERSION=', '' } else { 'unknown' }
+    throw "JDK 17 is required; javac on PATH is from $javaHome ($foundVersion). Install JDK 17 and put its bin directory first on PATH."
+}
+$env:JAVA_HOME = $javaHome
+$env:PATH = "$(Join-Path $javaHome 'bin');$env:PATH"
 
 Write-Host 'Installing required Android SDK components (NDK 28.2.13676358, CMake 3.22.1, API 35, Build Tools 35.0.0)...'
 & $sdkManager "--sdk_root=$SdkRoot" --install 'platform-tools' 'ndk;28.2.13676358' 'cmake;3.22.1' 'platforms;android-35' 'build-tools;35.0.0'
