@@ -27,15 +27,17 @@ if ($GameData) {
 $bash = Join-Path $Msys2Root 'usr\bin\bash.exe'
 $cygpath = Join-Path $Msys2Root 'usr\bin\cygpath.exe'
 $ucrtBin = Join-Path $Msys2Root 'ucrt64\bin'
-$sdkManager = Join-Path $SdkRoot 'cmdline-tools\latest\bin\sdkmanager.bat'
 $cmake = Join-Path $SdkRoot 'cmake\3.22.1\bin\cmake.exe'
 $adb = Join-Path $SdkRoot 'platform-tools\adb.exe'
 $sdkBuildTools = Join-Path $SdkRoot 'build-tools\35.0.0'
 $ndk = Join-Path $SdkRoot 'ndk\28.2.13676358'
 
-foreach ($required in @($bash, $cygpath, $sdkManager)) {
+foreach ($required in @($bash, $cygpath, $cmake, $adb,
+        (Join-Path $sdkBuildTools 'aapt2.exe'),
+        (Join-Path $ndk 'build\cmake\android.toolchain.cmake'),
+        (Join-Path $ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe'))) {
     if (-not (Test-Path $required)) {
-        throw "Required tool is missing: $required. Install Android Studio command-line tools and MSYS2 as described in docs/DEVELOPMENT.md."
+        throw "Required tool is missing: $required. Install it through Android Studio > Tools > SDK Manager, then rerun."
     }
 }
 
@@ -58,12 +60,7 @@ if ($javaVersionLine -notmatch '^JAVA_VERSION="?17(?:\.|")') {
 $env:JAVA_HOME = $javaHome
 $env:PATH = "$(Join-Path $javaHome 'bin');$env:PATH"
 
-Write-Host 'Installing required Android SDK components (NDK 28.2.13676358, CMake 3.22.1, API 35, Build Tools 35.0.0)...'
-& $sdkManager "--sdk_root=$SdkRoot" --install 'platform-tools' 'ndk;28.2.13676358' 'cmake;3.22.1' 'platforms;android-35' 'build-tools;35.0.0'
-if ($LASTEXITCODE -ne 0) {
-    throw 'sdkmanager failed. Accept the Android SDK licenses, then rerun this script.'
-}
-
+Write-Host 'Using the installed Android SDK components.'
 foreach ($required in @($cmake, $adb, (Join-Path $sdkBuildTools 'aapt2.exe'),
         (Join-Path $ndk 'build\cmake\android.toolchain.cmake'),
         (Join-Path $ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe'))) {

@@ -49,7 +49,9 @@ fi
 out=$(cd -- "$out" && pwd)
 jobs=${JOBS:-$(nproc)}
 gen_dir=$out/generated-game
-manifest=$(python3 "$repo/recompiler/tools/plt_resolver.py" select --rpx "$rpx" --manifest-dir "$repo/Manifest")
+manifest_rpx=$(cmake_path "$rpx")
+manifest_dir=$(cmake_path "$repo/Manifest")
+manifest=$(python3 "$repo/recompiler/tools/plt_resolver.py" select --rpx "$manifest_rpx" --manifest-dir "$manifest_dir")
 revision=$(awk '$1 == "app_version" && $2 == "=" {print $3; exit}' "$manifest")
 if [[ ! $revision =~ ^[0-9]+$ ]]; then
     echo "Missing or invalid app_version in $manifest." >&2
