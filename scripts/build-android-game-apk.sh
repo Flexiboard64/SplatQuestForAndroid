@@ -72,7 +72,10 @@ stamp=$( (sha256sum "$rebrewu" "$rpx"
     find "$repo/Manifest" -type f -print0 2>/dev/null | sort -z | xargs -0r sha256sum) | sha256sum | cut -d' ' -f1)
 if [[ ! -f $gen_dir/Gambit_data.cpp || ! -f $stamp_file || $(<"$stamp_file") != "$stamp" ]]; then
     rm -rf -- "$gen_dir"
-    "$rebrewu" recompile --rpx "$rpx" --manifest "$manifest" --output "$gen_dir"
+    recompiler_rpx=$(cmake_path "$rpx")
+    recompiler_manifest=$(cmake_path "$manifest")
+    recompiler_output=$(cmake_path "$gen_dir")
+    "$rebrewu" recompile --rpx "$recompiler_rpx" --manifest "$recompiler_manifest" --output "$recompiler_output"
     printf '%s\n' "$stamp" > "$stamp_file"
 fi
 
