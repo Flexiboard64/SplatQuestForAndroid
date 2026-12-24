@@ -88,14 +88,36 @@ The launcher and the signed update feed need an APK keystore and an Ed25519 key;
 
 ## Developer APK
 
-For fast iteration, build the whole game as one debuggable APK from your own dump:
+For fast iteration, build the whole game as one debuggable, flat-screen Android APK from your own dump. It runs in landscape, uses the Android Vulkan surface, and enables the first-person camera and SDL gamepad controls:
 
 ```bash
-VR=1 scripts/build-android-game-apk.sh /path/to/your/dump/code/Gambit.rpx
-adb install -r build/quest/splatoon-vr.apk
+scripts/build-android-game-apk.sh /path/to/your/dump/code/Gambit.rpx
+adb install -r build/quest/splatoon.apk
 ```
 
-It replaces the launcher installed by the Builder (same package, different signing key): Android refuses the update until the existing app is uninstalled, and **uninstalling deletes its saves**. Back them up with the Builder first, and use the Builder's migration option to go back to the signed launcher. The developer APK accepts the `RBREW_*` switches from ADB and is meant for measurements, not for everyday play.
+The default output is `build/quest/splatoon.apk`; install it with `adb install -r build/quest/splatoon.apk`. To build the Quest VR variant instead, set `VR=1`; it keeps the head-tracked first-person view and does not use the flat-camera override. Both variants use the same package and developer signing key. A developer APK may replace the launcher installed by the Builder only after uninstalling the existing app, which deletes its saves; back them up first. The developer APK accepts the `RBREW_*` switches from ADB and is meant for testing, not everyday play.
+
+### Native Windows build
+
+The PowerShell wrapper builds without WSL. Install Android Studio and its command-line tools, then install a 64-bit JDK 17, Git for Windows, and [MSYS2](https://www.msys2.org/). In the MSYS2 UCRT64 terminal, install the native build tools:
+
+```bash
+pacman -Syu
+pacman -S --needed base-devel mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-cmake \
+    mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-zlib \
+    zip unzip xz curl
+```
+
+In Android Studio's SDK Manager, install Command-line Tools (latest), Platform-Tools, NDK `28.2.13676358`, CMake `3.22.1`, Android SDK Platform `35`, and Build Tools `35.0.0`. Accept the SDK licenses. Open PowerShell in the repository root and run:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\build-install-android-windows.ps1 `
+    -Rpx 'C:\path\to\your\Gambit.rpx' `
+    -GameData 'C:\path\to\your\merged-game'
+```
+
+`GameData` must contain the matching `content` and `meta` directories. The script builds the flat APK, installs it on each authorized connected ARM64 device (or just the device named by `-Serial`), copies those two directories, and launches the game. Use `-BuildOnly` to build without installing; the APK is `build\quest\splatoon.apk`. Set `-SdkRoot` or `-Msys2Root` if Android Studio or MSYS2 is installed in a non-default directory. A first build downloads and compiles dependencies and can take a while.
 
 ## Measuring on the headset
 

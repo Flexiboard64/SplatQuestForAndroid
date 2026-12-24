@@ -84,6 +84,7 @@ server.json
 !/scripts/build-android-runtime.sh
 !/scripts/build-android-probe-apk.sh
 !/scripts/build-android-game-apk.sh
+!/scripts/build-install-android-windows.ps1
 !/scripts/build-quest-phase0-apk.sh
 !/scripts/build-quest-launcher.sh
 !/scripts/build-macos-builder.sh

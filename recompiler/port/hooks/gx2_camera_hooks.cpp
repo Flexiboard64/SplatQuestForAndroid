@@ -9,6 +9,7 @@
 #include "player_nan_guard.h"
 #include "mouse_camera.h"
 #include "vr_first_person.h"
+#include "flat_first_person.h"
 #include "../os/gx2/gx2_render.h"
 #include "../runtime/port_settings.h"
 #include "../runtime/rebrewu_runtime.h"
@@ -354,6 +355,18 @@ void camera_hook(CPUState* cpu, uint32_t, HostFunc original) {
                 wf(mem, cam + 0x50, 1.f);
                 wf(mem, cam + 0x54, 0.f);
                 moved = true;
+#if defined(RBREW_FLAT_FIRST_PERSON)
+            } else if (!vr) {
+                rbrew_flat_view::View flat_view{};
+                if (rbrew_flat_view::make_first_person_view(player, focus, pos, at, flat_view)) {
+                    for (int i = 0; i < 3; ++i) {
+                        wf(mem, cam + 0x34 + 4 * i, flat_view.position[i]);
+                        wf(mem, cam + 0x40 + 4 * i, flat_view.target[i]);
+                        wf(mem, cam + 0x4C + 4 * i, flat_view.up[i]);
+                    }
+                    moved = true;
+                }
+#endif
             } else {
                 f.started = false;
                 const float k = s_cam_distance.load(std::memory_order_relaxed),

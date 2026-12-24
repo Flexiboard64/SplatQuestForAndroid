@@ -14,17 +14,41 @@ cmake=${CMAKE:-$sdk/cmake/3.22.1/bin/cmake}
 out=${2:-$repo/build/quest}
 tools=$sdk/build-tools/35.0.0
 android_jar=$sdk/platforms/android-35/android.jar
-native_tools=$ndk/toolchains/llvm/prebuilt/linux-x86_64
-android_source=$repo/recompiler/port/android/game
 jdk=${JAVA_HOME:+$JAVA_HOME/bin/}
 if [[ -n $jdk ]]; then
     export PATH="$jdk:$PATH"
 fi
+declare -a d8_command=("$tools/d8")
+declare -a aapt2_command=("$tools/aapt2")
+declare -a zipalign_command=("$tools/zipalign")
+declare -a apksigner_command=("$tools/apksigner")
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        ndk_host=windows-x86_64
+        d8_command=("${jdk}java" -cp "$tools/lib/d8.jar" com.android.tools.r8.D8)
+        aapt2_command=("$tools/aapt2.exe")
+        zipalign_command=("$tools/zipalign.exe")
+        apksigner_command=("${jdk}java" -jar "$tools/lib/apksigner.jar")
+        ;;
+    *) ndk_host=linux-x86_64 ;;
+esac
+cmake_path() {
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+native_tools=$ndk/toolchains/llvm/prebuilt/$ndk_host
+android_source=$repo/recompiler/port/android/game
 
 # VR=1 builds splatoon-vr.apk: same package, VR manifest, OpenXR loader.
 # ONLINE_SERVER, ONLINE_NNCS1, ONLINE_NNCS2 and ONLINE_REGISTER set the default online server (empty: public).
 vr=${VR:-0}
 split=${QUEST_SPLIT_BENCHMARK:-0}
+flat_first_person=ON
+if [[ $vr == 1 ]]; then
+    flat_first_person=OFF
+fi
 if [[ $split != 0 && ( $split != 1 || $vr != 1 ) ]]; then
     echo "The split benchmark requires QUEST_SPLIT_BENCHMARK=1 and VR=1." >&2
     exit 1
@@ -35,7 +59,9 @@ fi
 out=$(cd -- "$out" && pwd)
 jobs=${JOBS:-$(nproc)}
 gen_dir=$out/generated-game
-manifest=$(python3 "$repo/recompiler/tools/plt_resolver.py" select --rpx "$rpx" --manifest-dir "$repo/Manifest")
+manifest_rpx=$(cmake_path "$rpx")
+manifest_dir=$(cmake_path "$repo/Manifest")
+manifest=$(python3 "$repo/recompiler/tools/plt_resolver.py" select --rpx "$manifest_rpx" --manifest-dir "$manifest_dir")
 revision=$(awk '$1 == "app_version" && $2 == "=" {print $3; exit}' "$manifest")
 if [[ ! $revision =~ ^[0-9]+$ ]]; then
     echo "Missing or invalid app_version in $manifest." >&2
@@ -49,12 +75,19 @@ fi
 # change; reusing an older generation would silently drop recompiler fixes.
 "$cmake" -S "$repo/recompiler" -B "$out/host-recompiler" -G Ninja -DCMAKE_BUILD_TYPE=Release
 "$cmake" --build "$out/host-recompiler" --parallel "$jobs" --target rebrewu
+rebrewu=$out/host-recompiler/bin/rebrewu
+if [[ -f $rebrewu.exe ]]; then
+    rebrewu=$rebrewu.exe
+fi
 stamp_file=$gen_dir/.rebrewu-stamp
-stamp=$( (sha256sum "$out/host-recompiler/bin/rebrewu" "$rpx"
+stamp=$( (sha256sum "$rebrewu" "$rpx"
     find "$repo/Manifest" -type f -print0 2>/dev/null | sort -z | xargs -0r sha256sum) | sha256sum | cut -d' ' -f1)
 if [[ ! -f $gen_dir/Gambit_data.cpp || ! -f $stamp_file || $(<"$stamp_file") != "$stamp" ]]; then
     rm -rf -- "$gen_dir"
-    "$out/host-recompiler/bin/rebrewu" recompile --rpx "$rpx" --manifest "$manifest" --output "$gen_dir"
+    recompiler_rpx=$(cmake_path "$rpx")
+    recompiler_manifest=$(cmake_path "$manifest")
+    recompiler_output=$(cmake_path "$gen_dir")
+    "$rebrewu" recompile --rpx "$recompiler_rpx" --manifest "$recompiler_manifest" --output "$recompiler_output"
     printf '%s\n' "$stamp" > "$stamp_file"
 fi
 
@@ -73,6 +106,14 @@ fi
 
 toolchain=$ndk/build/cmake/android.toolchain.cmake
 deps=$out/deps
+cmake_deps_target=$(cmake_path "$deps/target")
+cmake_sdl2_prefix=$(cmake_path "$deps/sdl2-vulkan")
+cmake_glslang_prefix=$(cmake_path "$deps/glslang-vulkan")
+cmake_imgui_source=$(cmake_path "$out/source/imgui")
+cmake_toolchain=$(cmake_path "$ndk/build/cmake/android.toolchain.cmake")
+cmake_generated_dir=$(cmake_path "$gen_dir")
+cmake_manifest=$(cmake_path "$manifest")
+cmake_openxr_include=$(cmake_path "$deps/openxr/include")
 runtime_build=$out/game-runtime
 split_option=OFF
 if [[ $split == 1 ]]; then
@@ -81,24 +122,25 @@ if [[ $split == 1 ]]; then
 fi
 "$cmake" -S "$repo/recompiler/port" -B "$runtime_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    "-DCMAKE_TOOLCHAIN_FILE=$toolchain" \
+    "-DCMAKE_TOOLCHAIN_FILE=$cmake_toolchain" \
     -DANDROID_ABI=arm64-v8a \
     -DANDROID_PLATFORM=android-29 \
     -DANDROID_STL=c++_shared \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-    "-DCMAKE_FIND_ROOT_PATH=$deps/target;$deps/sdl2-vulkan;$deps/glslang-vulkan" \
-    "-DCMAKE_PREFIX_PATH=$deps/target;$deps/sdl2-vulkan;$deps/glslang-vulkan" \
-    "-DFETCHCONTENT_SOURCE_DIR_IMGUI=$out/source/imgui" \
+    "-DCMAKE_FIND_ROOT_PATH=$cmake_deps_target;$cmake_sdl2_prefix;$cmake_glslang_prefix" \
+    "-DCMAKE_PREFIX_PATH=$cmake_deps_target;$cmake_sdl2_prefix;$cmake_glslang_prefix" \
+    "-DFETCHCONTENT_SOURCE_DIR_IMGUI=$cmake_imgui_source" \
     -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON \
     -DRBREW_BUILD_GAME=ON \
     -DRBREW_BUILD_TESTS=OFF \
     "-DRBREW_QUEST_SPLIT_BENCHMARK=$split_option" \
+    "-DRBREW_FLAT_FIRST_PERSON=$flat_first_person" \
     "-DRBREW_DIAGNOSTIC_RUNTIME=${DIAGNOSTIC:-OFF}" \
     "-DRBREW_GUEST_MEM_NONNULL=${GUEST_MEM_NONNULL:-ON}" \
     "-DRBREW_PGO=$pgo" \
-    "-DGAMBIT_GENERATED_DIR=$gen_dir" \
-    "-DRBREW_OPENXR_INCLUDE_DIR=$deps/openxr/include" \
-    "-DRBREW_MANIFEST=$manifest" \
+    "-DGAMBIT_GENERATED_DIR=$cmake_generated_dir" \
+    "-DRBREW_OPENXR_INCLUDE_DIR=$cmake_openxr_include" \
+    "-DRBREW_MANIFEST=$cmake_manifest" \
     "-DRBREW_GAME_REVISION=$revision" \
     "-DRBREW_DEFAULT_ONLINE_SERVER=${ONLINE_SERVER:-}" \
     "-DRBREW_DEFAULT_ONLINE_NNCS1=${ONLINE_NNCS1:-}" \
@@ -111,10 +153,16 @@ work=$(mktemp -d "$out/.game-apk.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex" "$work/package/lib/arm64-v8a"
 sdl_java=$out/source/SDL2-2.32.10/android-project/app/src/main/java/org/libsdl/app
-"${jdk}javac" -source 8 -target 8 -bootclasspath "$android_jar:$tools/core-lambda-stubs.jar" -d "$work/classes" \
+bootclasspath="$android_jar:$tools/core-lambda-stubs.jar"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        bootclasspath="$(cmake_path "$android_jar");$(cmake_path "$tools/core-lambda-stubs.jar")"
+        ;;
+esac
+"${jdk}javac" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$bootclasspath" -d "$work/classes" \
     "$sdl_java"/*.java "$android_source/SplatoonActivity.java"
 "${jdk}jar" cf "$work/classes.jar" -C "$work/classes" .
-"$tools/d8" --min-api 29 --lib "$android_jar" --output "$work/dex" "$work/classes.jar"
+"${d8_command[@]}" --min-api 29 --lib "$android_jar" --output "$work/dex" "$work/classes.jar"
 manifest=$android_source/AndroidManifest.xml
 apk_name=splatoon.apk
 if [[ $vr == 1 ]]; then
@@ -124,7 +172,7 @@ fi
 if [[ $split == 1 ]]; then
     apk_name=splatoon-vr-split.apk
 fi
-"$tools/aapt2" link -I "$android_jar" --manifest "$manifest" \
+"${aapt2_command[@]}" link -I "$android_jar" --manifest "$manifest" \
     --min-sdk-version 29 --target-sdk-version 34 --version-code 1 --version-name 1.0 -o "$work/unsigned.apk"
 
 cp "$work/dex/classes.dex" "$work/package/"
@@ -137,15 +185,15 @@ cp "$native_tools/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$lib_
 [[ $vr == 1 ]] && cp "$deps/openxr/lib/libopenxr_loader.so" "$lib_dir/"
 "$native_tools/bin/llvm-strip" --strip-unneeded "$lib_dir"/*.so
 (cd "$work/package" && zip -q -0 "$work/unsigned.apk" classes.dex lib/arm64-v8a/*.so)
-"$tools/zipalign" -P 16 4 "$work/unsigned.apk" "$work/aligned.apk"
+"${zipalign_command[@]}" -P 16 4 "$work/unsigned.apk" "$work/aligned.apk"
 
 key=$out/runtime-probe-debug.jks
 if [[ ! -f $key ]]; then
     "${jdk}keytool" -genkeypair -keystore "$key" -storepass android -keypass android \
         -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=RebrewU Runtime Debug'
 fi
-"$tools/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android \
+"${apksigner_command[@]}" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android \
     --out "$work/$apk_name" "$work/aligned.apk"
-"$tools/apksigner" verify "$work/$apk_name"
+"${apksigner_command[@]}" verify "$work/$apk_name"
 mv "$work/$apk_name" "$out/$apk_name"
 printf '%s\n' "$out/$apk_name"
