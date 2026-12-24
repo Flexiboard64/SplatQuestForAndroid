@@ -14,8 +14,22 @@ cmake=${CMAKE:-$sdk/cmake/3.22.1/bin/cmake}
 out=${2:-$repo/build/quest}
 tools=$sdk/build-tools/35.0.0
 android_jar=$sdk/platforms/android-35/android.jar
+jdk=${JAVA_HOME:+$JAVA_HOME/bin/}
+if [[ -n $jdk ]]; then
+    export PATH="$jdk:$PATH"
+fi
+declare -a d8_command=("$tools/d8")
+declare -a aapt2_command=("$tools/aapt2")
+declare -a zipalign_command=("$tools/zipalign")
+declare -a apksigner_command=("$tools/apksigner")
 case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) ndk_host=windows-x86_64 ;;
+    MINGW*|MSYS*|CYGWIN*)
+        ndk_host=windows-x86_64
+        d8_command=("${jdk}java" -cp "$tools/lib/d8.jar" com.android.tools.r8.D8)
+        aapt2_command=("$tools/aapt2.exe")
+        zipalign_command=("$tools/zipalign.exe")
+        apksigner_command=("${jdk}java" -jar "$tools/lib/apksigner.jar")
+        ;;
     *) ndk_host=linux-x86_64 ;;
 esac
 cmake_path() {
@@ -26,10 +40,6 @@ cmake_path() {
 }
 native_tools=$ndk/toolchains/llvm/prebuilt/$ndk_host
 android_source=$repo/recompiler/port/android/game
-jdk=${JAVA_HOME:+$JAVA_HOME/bin/}
-if [[ -n $jdk ]]; then
-    export PATH="$jdk:$PATH"
-fi
 
 # VR=1 builds splatoon-vr.apk: same package, VR manifest, OpenXR loader.
 # ONLINE_SERVER, ONLINE_NNCS1, ONLINE_NNCS2 and ONLINE_REGISTER set the default online server (empty: public).
@@ -152,7 +162,7 @@ esac
 "${jdk}javac" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$bootclasspath" -d "$work/classes" \
     "$sdl_java"/*.java "$android_source/SplatoonActivity.java"
 "${jdk}jar" cf "$work/classes.jar" -C "$work/classes" .
-"$tools/d8" --min-api 29 --lib "$android_jar" --output "$work/dex" "$work/classes.jar"
+"${d8_command[@]}" --min-api 29 --lib "$android_jar" --output "$work/dex" "$work/classes.jar"
 manifest=$android_source/AndroidManifest.xml
 apk_name=splatoon.apk
 if [[ $vr == 1 ]]; then
@@ -162,7 +172,7 @@ fi
 if [[ $split == 1 ]]; then
     apk_name=splatoon-vr-split.apk
 fi
-"$tools/aapt2" link -I "$android_jar" --manifest "$manifest" \
+"${aapt2_command[@]}" link -I "$android_jar" --manifest "$manifest" \
     --min-sdk-version 29 --target-sdk-version 34 --version-code 1 --version-name 1.0 -o "$work/unsigned.apk"
 
 cp "$work/dex/classes.dex" "$work/package/"
@@ -175,15 +185,15 @@ cp "$native_tools/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$lib_
 [[ $vr == 1 ]] && cp "$deps/openxr/lib/libopenxr_loader.so" "$lib_dir/"
 "$native_tools/bin/llvm-strip" --strip-unneeded "$lib_dir"/*.so
 (cd "$work/package" && zip -q -0 "$work/unsigned.apk" classes.dex lib/arm64-v8a/*.so)
-"$tools/zipalign" -P 16 4 "$work/unsigned.apk" "$work/aligned.apk"
+"${zipalign_command[@]}" -P 16 4 "$work/unsigned.apk" "$work/aligned.apk"
 
 key=$out/runtime-probe-debug.jks
 if [[ ! -f $key ]]; then
     "${jdk}keytool" -genkeypair -keystore "$key" -storepass android -keypass android \
         -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=RebrewU Runtime Debug'
 fi
-"$tools/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android \
+"${apksigner_command[@]}" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android \
     --out "$work/$apk_name" "$work/aligned.apk"
-"$tools/apksigner" verify "$work/$apk_name"
+"${apksigner_command[@]}" verify "$work/$apk_name"
 mv "$work/$apk_name" "$out/$apk_name"
 printf '%s\n' "$out/$apk_name"

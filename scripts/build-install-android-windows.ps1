@@ -34,6 +34,9 @@ $ndk = Join-Path $SdkRoot 'ndk\28.2.13676358'
 
 foreach ($required in @($bash, $cygpath, $cmake, $adb,
         (Join-Path $sdkBuildTools 'aapt2.exe'),
+        (Join-Path $sdkBuildTools 'zipalign.exe'),
+        (Join-Path $sdkBuildTools 'lib\d8.jar'),
+        (Join-Path $sdkBuildTools 'lib\apksigner.jar'),
         (Join-Path $ndk 'build\cmake\android.toolchain.cmake'),
         (Join-Path $ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe'))) {
     if (-not (Test-Path $required)) {
