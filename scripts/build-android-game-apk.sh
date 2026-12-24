@@ -143,7 +143,7 @@ work=$(mktemp -d "$out/.game-apk.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex" "$work/package/lib/arm64-v8a"
 sdl_java=$out/source/SDL2-2.32.10/android-project/app/src/main/java/org/libsdl/app
-"${jdk}javac" -source 8 -target 8 -bootclasspath "$android_jar:$tools/core-lambda-stubs.jar" -d "$work/classes" \
+"${jdk}javac" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$android_jar:$tools/core-lambda-stubs.jar" -d "$work/classes" \
     "$sdl_java"/*.java "$android_source/SplatoonActivity.java"
 "${jdk}jar" cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 29 --lib "$android_jar" --output "$work/dex" "$work/classes.jar"
