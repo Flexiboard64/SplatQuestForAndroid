@@ -18,6 +18,12 @@ case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) ndk_host=windows-x86_64 ;;
     *) ndk_host=linux-x86_64 ;;
 esac
+cmake_path() {
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
 native_tools=$ndk/toolchains/llvm/prebuilt/$ndk_host
 android_source=$repo/recompiler/port/android/game
 jdk=${JAVA_HOME:+$JAVA_HOME/bin/}
@@ -85,6 +91,14 @@ fi
 
 toolchain=$ndk/build/cmake/android.toolchain.cmake
 deps=$out/deps
+cmake_deps_target=$(cmake_path "$deps/target")
+cmake_sdl2_prefix=$(cmake_path "$deps/sdl2-vulkan")
+cmake_glslang_prefix=$(cmake_path "$deps/glslang-vulkan")
+cmake_imgui_source=$(cmake_path "$out/source/imgui")
+cmake_toolchain=$(cmake_path "$ndk/build/cmake/android.toolchain.cmake")
+cmake_generated_dir=$(cmake_path "$gen_dir")
+cmake_manifest=$(cmake_path "$manifest")
+cmake_openxr_include=$(cmake_path "$deps/openxr/include")
 runtime_build=$out/game-runtime
 split_option=OFF
 if [[ $split == 1 ]]; then
@@ -93,14 +107,14 @@ if [[ $split == 1 ]]; then
 fi
 "$cmake" -S "$repo/recompiler/port" -B "$runtime_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    "-DCMAKE_TOOLCHAIN_FILE=$toolchain" \
+    "-DCMAKE_TOOLCHAIN_FILE=$cmake_toolchain" \
     -DANDROID_ABI=arm64-v8a \
     -DANDROID_PLATFORM=android-29 \
     -DANDROID_STL=c++_shared \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-    "-DCMAKE_FIND_ROOT_PATH=$deps/target;$deps/sdl2-vulkan;$deps/glslang-vulkan" \
-    "-DCMAKE_PREFIX_PATH=$deps/target;$deps/sdl2-vulkan;$deps/glslang-vulkan" \
-    "-DFETCHCONTENT_SOURCE_DIR_IMGUI=$out/source/imgui" \
+    "-DCMAKE_FIND_ROOT_PATH=$cmake_deps_target;$cmake_sdl2_prefix;$cmake_glslang_prefix" \
+    "-DCMAKE_PREFIX_PATH=$cmake_deps_target;$cmake_sdl2_prefix;$cmake_glslang_prefix" \
+    "-DFETCHCONTENT_SOURCE_DIR_IMGUI=$cmake_imgui_source" \
     -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON \
     -DRBREW_BUILD_GAME=ON \
     -DRBREW_BUILD_TESTS=OFF \
@@ -109,9 +123,9 @@ fi
     "-DRBREW_DIAGNOSTIC_RUNTIME=${DIAGNOSTIC:-OFF}" \
     "-DRBREW_GUEST_MEM_NONNULL=${GUEST_MEM_NONNULL:-ON}" \
     "-DRBREW_PGO=$pgo" \
-    "-DGAMBIT_GENERATED_DIR=$gen_dir" \
-    "-DRBREW_OPENXR_INCLUDE_DIR=$deps/openxr/include" \
-    "-DRBREW_MANIFEST=$manifest" \
+    "-DGAMBIT_GENERATED_DIR=$cmake_generated_dir" \
+    "-DRBREW_OPENXR_INCLUDE_DIR=$cmake_openxr_include" \
+    "-DRBREW_MANIFEST=$cmake_manifest" \
     "-DRBREW_GAME_REVISION=$revision" \
     "-DRBREW_DEFAULT_ONLINE_SERVER=${ONLINE_SERVER:-}" \
     "-DRBREW_DEFAULT_ONLINE_NNCS1=${ONLINE_NNCS1:-}" \

@@ -9,6 +9,13 @@ out=${1:-$repo/build/quest}
 jobs=${JOBS:-$(nproc)}
 toolchain=$ndk/build/cmake/android.toolchain.cmake
 
+cmake_path() {
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
 if [[ ! -x $cmake || ! -f $toolchain ]]; then
     echo "Install Android NDK 28.2.13676358 and CMake 3.22.1, or set ANDROID_NDK_ROOT and CMAKE." >&2
     exit 1
@@ -18,6 +25,12 @@ mkdir -p "$out"
 out=$(cd -- "$out" && pwd)
 downloads=$out/downloads
 deps=$out/deps
+cmake_deps_target=$(cmake_path "$deps/target")
+cmake_sdl2_prefix=$(cmake_path "$deps/sdl2-vulkan")
+cmake_glslang_prefix=$(cmake_path "$deps/glslang-vulkan")
+cmake_imgui_source=$(cmake_path "$out/source/imgui")
+cmake_openxr_include=$(cmake_path "$deps/openxr/include")
+cmake_toolchain=$(cmake_path "$toolchain")
 mkdir -p "$downloads" "$deps" "$out/source"
 scratch=$(mktemp -d "$out/.download.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
@@ -92,7 +105,7 @@ if [[ ! -d $deps/openxr ]]; then
     mv -- "$scratch/openxr/jni/arm64-v8a/libopenxr_loader.so" "$deps/openxr/lib/"
 fi
 
-common=(-G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$toolchain" -DANDROID_ABI=arm64-v8a
+common=(-G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$cmake_toolchain" -DANDROID_ABI=arm64-v8a
     -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_shared -DCMAKE_POSITION_INDEPENDENT_CODE=ON)
 build_dependency() {
     local name=$1
@@ -112,10 +125,10 @@ build_dependency curl -DBUILD_CURL_EXE=OFF -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTI
     "-DMBEDX509_LIBRARY=$deps/target/lib/libmbedx509.a" "-DMBEDCRYPTO_LIBRARY=$deps/target/lib/libmbedcrypto.a"
 
 "$cmake" -S "$repo/recompiler/port" -B "$out/runtime" "${common[@]}" \
-    "-DCMAKE_FIND_ROOT_PATH=$deps/target;$deps/sdl2-vulkan;$deps/glslang-vulkan" \
-    "-DCMAKE_PREFIX_PATH=$deps/target;$deps/sdl2-vulkan;$deps/glslang-vulkan" \
-    "-DFETCHCONTENT_SOURCE_DIR_IMGUI=$out/source/imgui" \
+    "-DCMAKE_FIND_ROOT_PATH=$cmake_deps_target;$cmake_sdl2_prefix;$cmake_glslang_prefix" \
+    "-DCMAKE_PREFIX_PATH=$cmake_deps_target;$cmake_sdl2_prefix;$cmake_glslang_prefix" \
+    "-DFETCHCONTENT_SOURCE_DIR_IMGUI=$cmake_imgui_source" \
     -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON -DRBREW_BUILD_GAME=OFF -DRBREW_BUILD_TESTS=ON \
-    -DRBREW_DIAGNOSTIC_RUNTIME=ON "-DRBREW_OPENXR_INCLUDE_DIR=$deps/openxr/include"
+    -DRBREW_DIAGNOSTIC_RUNTIME=ON "-DRBREW_OPENXR_INCLUDE_DIR=$cmake_openxr_include"
 "$cmake" --build "$out/runtime" --parallel "$jobs" --target \
     gambit_runtime gambit_guest_bench gambit_memory_tests gambit_render_bench gambit_write_tracker_tests
