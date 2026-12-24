@@ -10,12 +10,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$rpxPath = (Resolve-Path $Rpx).Path
-if ([IO.Path]::GetExtension($rpxPath) -ine '.rpx') {
+$rpxPath = (Resolve-Path -LiteralPath $Rpx).Path
+$rpxExtension = [IO.Path]::GetExtension($rpxPath)
+if (-not [string]::Equals($rpxExtension, '.rpx', [StringComparison]::OrdinalIgnoreCase)) {
     throw "Rpx must point to the game's Gambit.rpx file."
 }
 if ($GameData) {
-    $gameDataPath = (Resolve-Path $GameData).Path
+    $gameDataPath = (Resolve-Path -LiteralPath $GameData).Path
     foreach ($directory in @('content', 'meta')) {
         if (-not (Test-Path (Join-Path $gameDataPath $directory) -PathType Container)) {
             throw "GameData must contain both content and meta directories; missing $directory."
